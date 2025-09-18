@@ -1,0 +1,27 @@
+[
+  {
+    "question": "What are the fee payment deadlines?",
+    "answer": "Fee deadlines are 15th Jan (Spring) and 15th Aug (Fall).",
+    "tags": ["fees", "deadlines"]
+  },
+  {
+    "question": "Are there any scholarships available?",
+    "answer": "Yes. Merit and need-based scholarships are open each semester on the portal.",
+    "tags": ["scholarships", "financial aid"]
+  },
+  {
+    "question": "Where can I find the timetable?",
+    "answer": "The timetable is published on the student portal under Academics > Timetable.",
+    "tags": ["timetable", "schedule"]
+  },
+  {
+    "question": "When are the college holidays?",
+    "answer": "The academic calendar with holidays is available on the website under Announcements.",
+    "tags": ["holidays", "calendar"]
+  },
+  {
+    "question": "What is the admin office contact?",
+    "answer": "Email admin@university.edu or call +91-9000000000 during office hours.",
+    "tags": ["office", "contact"]
+  }
+]

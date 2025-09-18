@@ -1,0 +1,11 @@
+streamlit>=1.36.0
+pandas>=2.2.2
+numpy>=1.26.4
+scikit-learn>=1.5.1
+rapidfuzz>=3.9.6
+deep-translator>=1.11.4
+python-dateutil>=2.9.0.post0
+
+# Optional (uncomment if you want embeddings-based retrieval)
+# sentence-transformers>=3.0.1
+# faiss-cpu>=1.8.0
