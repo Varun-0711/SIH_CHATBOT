@@ -11,10 +11,11 @@ from src.translation import TranslatorService, SUPPORTED_LANGUAGES
 from src.retriever import Retriever
 from src.context import ContextManager
 from src.logger import SQLiteLogger
+from src.gemini_provider import generate_with_gemini
 
 
 APP_TITLE = "Multilingual Campus Chatbot (MVP)"
-FALLBACK_CONTACT = "admin@university.edu / +91-9000000000"
+FALLBACK_CONTACT = "principal@srec.ac.in / +91 75300 89996"
 FALLBACK_MESSAGE = f"I didn’t understand. Please rephrase or contact admin at {FALLBACK_CONTACT}."
 MAX_CONTEXT_TURNS = 5
 DATA_DIR = os.path.join(os.getcwd(), "data")
@@ -72,6 +73,16 @@ def load_default_faqs():
 
 def sidebar_controls():
     st.sidebar.header("Settings")
+    # Provider status
+    provider = os.getenv("MODEL_PROVIDER", "retrieval").lower().strip()
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
+    gemini_key_set = bool(os.getenv("GEMINI_API_KEY"))
+    if provider == "gemini":
+        st.sidebar.info(
+            f"Provider: Gemini\n\nModel: {gemini_model}\n\nAPI key detected: {'Yes' if gemini_key_set else 'No'}"
+        )
+    else:
+        st.sidebar.info("Provider: Retrieval (no LLM)")
     language_display = {
         "English": "en",
         "Hindi (हिंदी)": "hi",
@@ -82,6 +93,20 @@ def sidebar_controls():
     selected_lang = language_display[selected_label]
 
     st.sidebar.checkbox("Debug mode (show top matches)", value=st.session_state.debug, key="debug")
+
+    # Context size for Gemini grounding
+    if "gemini_k" not in st.session_state:
+        st.session_state.gemini_k = 3
+    st.sidebar.slider("Gemini context size (top-k FAQs)", min_value=1, max_value=10, value=st.session_state.gemini_k, step=1, key="gemini_k")
+
+    # Option to pass the entire CSV as context (capped for safety)
+    if "gemini_full_csv" not in st.session_state:
+        st.session_state.gemini_full_csv = False
+    st.sidebar.checkbox("Use full CSV for Gemini (capped)", value=st.session_state.gemini_full_csv, key="gemini_full_csv")
+    if "gemini_full_cap" not in st.session_state:
+        st.session_state.gemini_full_cap = 200
+    if st.session_state.gemini_full_csv:
+        st.sidebar.number_input("Max rows to send (cap)", min_value=10, max_value=1000, value=st.session_state.gemini_full_cap, step=10, key="gemini_full_cap")
 
     st.sidebar.markdown("---")
     st.sidebar.subheader("Update FAQs")
@@ -127,8 +152,11 @@ def answer_query(user_text: str, ui_lang: str) -> str:
     retriever: Retriever = st.session_state.retriever
     context_manager: ContextManager = st.session_state.context_manager
 
-    # Handle greetings/small-talk safely
-    if is_greeting(user_text, ui_lang):
+    provider = os.getenv("MODEL_PROVIDER", "retrieval").lower().strip()
+    use_gemini = provider == "gemini"
+
+    # Route greetings via Gemini too when enabled
+    if is_greeting(user_text, ui_lang) and not use_gemini:
         return SAFE_SMALL_TALK.get(ui_lang, SAFE_SMALL_TALK["en"])
 
     # Translate user message to English for retrieval if needed
@@ -141,10 +169,36 @@ def answer_query(user_text: str, ui_lang: str) -> str:
 
     # Retrieve
     candidate, score = retriever.retrieve_best(query_en)
-    if candidate is None or score < MIN_CONFIDENCE:
-        response_en = FALLBACK_MESSAGE
+
+    if use_gemini:
+        # Determine context set
+        context_chunks = []
+        if bool(st.session_state.get("gemini_full_csv", False)):
+            all_faqs = st.session_state.faq_store.get_all()
+            cap = int(st.session_state.get("gemini_full_cap", 200))
+            context_chunks = all_faqs[:cap]
+        else:
+            # Use top-k retrieved entries
+            k = max(1, int(st.session_state.get("gemini_k", 3)))
+            faqs, scores = retriever.retrieve_top_k(query_en, k=k)
+            context_chunks = faqs
+        try:
+            response_en = generate_with_gemini(
+                prompt=query_en,
+                context_chunks=context_chunks,
+                fallback_contact=FALLBACK_CONTACT,
+            )
+            if not response_en:
+                response_en = FALLBACK_MESSAGE
+        except Exception as e:
+            response_en = FALLBACK_MESSAGE
+            if st.session_state.debug:
+                st.warning(f"Gemini error: {e}")
     else:
-        response_en = candidate["answer"]
+        if candidate is None or score < MIN_CONFIDENCE:
+            response_en = FALLBACK_MESSAGE
+        else:
+            response_en = candidate["answer"]
 
     # Translate response back to UI language if needed
     response_ui = translator.translate(response_en, source="en", target=ui_lang) if ui_lang != "en" else response_en
@@ -155,6 +209,12 @@ def answer_query(user_text: str, ui_lang: str) -> str:
             faqs, scores = retriever.retrieve_top_k(query_en, k=3)
             for i, (f, s) in enumerate(zip(faqs, scores), start=1):
                 st.write({"rank": i, "score": round(float(s), 3), "question": f.get("question", "")})
+        if os.getenv("MODEL_PROVIDER", "retrieval").lower().strip() == "gemini":
+            with st.expander("Debug: Gemini context preview"):
+                preview = context_chunks if 'context_chunks' in locals() else []
+                st.write({"num_chunks": len(preview)})
+                for i, ch in enumerate(preview[:5], start=1):
+                    st.code(f"Q: {ch.get('question','')}\nA: {ch.get('answer','')[:500]}...", language=None)
 
     return response_ui
 

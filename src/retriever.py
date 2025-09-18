@@ -14,13 +14,17 @@ class Retriever:
 
     def __init__(self, faqs: List[Dict[str, Any]]):
         self.faqs = faqs
-        self.questions = [f.get("question", "") for f in faqs]
+        # Index both question and answer for better recall
+        self.corpus = [
+            (f.get("question", "") + " \n " + f.get("answer", "")).strip()
+            for f in faqs
+        ]
         self._build_index()
 
     def _build_index(self) -> None:
         self.vectorizer = TfidfVectorizer(stop_words="english")
-        if self.questions:
-            self.matrix = self.vectorizer.fit_transform(self.questions)
+        if self.corpus:
+            self.matrix = self.vectorizer.fit_transform(self.corpus)
         else:
             self.matrix = None
 
@@ -43,7 +47,7 @@ class Retriever:
             scores.append(np.zeros(len(self.faqs)))
 
         # Fuzzy partial ratio on questions
-        fuzzy_scores = np.array([fuzz.partial_ratio(query, q) / 100.0 for q in self.questions], dtype=float)
+        fuzzy_scores = np.array([fuzz.partial_ratio(query, doc) / 100.0 for doc in self.corpus], dtype=float)
         scores.append(fuzzy_scores)
 
         # Combine (simple average)

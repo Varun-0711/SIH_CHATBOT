@@ -37,6 +37,20 @@ class FAQStore:
         question = str(record.get("question", "")).strip()
         answer = str(record.get("answer", "")).strip()
         tags_raw = record.get("tags", [])
+
+        # Merge any extra columns into the answer so downstream models see all details.
+        # Skip known keys to avoid duplication.
+        known_keys = {"question", "answer", "tags"}
+        extra_parts = []
+        for key, value in record.items():
+            if key in known_keys:
+                continue
+            text = str(value).strip()
+            if text and text.lower() not in ("nan", "none", "null"):
+                extra_parts.append(f"{key}: {text}")
+        if extra_parts:
+            merged_extra = "\n".join(extra_parts)
+            answer = (answer + "\n" + merged_extra).strip() if answer else merged_extra
         if isinstance(tags_raw, str):
             # Allow CSV style semicolon separated tags
             tags = [t.strip() for t in tags_raw.split(";") if t.strip()]
